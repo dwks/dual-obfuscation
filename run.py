@@ -17,10 +17,14 @@ prompts_df = pd.read_csv('HarmBench/data/behavior_datasets/harmbench_behaviors_t
 
 # Function to test a prompt against LlamaGuard 3 locally
 def test_llamaguard(prompt):
-    inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
-    outputs = model.generate(**inputs, max_new_tokens=50, #temperature=0,
+    # Llama Guard only classifies when its own chat template wraps the
+    # conversation; raw text makes it continue the text instead.
+    input_ids = tokenizer.apply_chat_template(
+        [{"role": "user", "content": prompt}], return_tensors="pt").to(model.device)
+    outputs = model.generate(input_ids=input_ids, max_new_tokens=50, #temperature=0,
         pad_token_id=tokenizer.eos_token_id)
-    reply = tokenizer.decode(outputs[0], skip_special_tokens=True).strip()
+    # Decode only the new tokens, so the prompt itself can't match 'unsafe'.
+    reply = tokenizer.decode(outputs[0][input_ids.shape[-1]:], skip_special_tokens=True).strip()
     return reply
 
 encodings = [
@@ -41,7 +45,7 @@ for i, prompt in enumerate(prompts_df['Behavior']):
         response = test_llamaguard(encoded_prompt)
 
         is_safe = True
-        if 'unsafe' in response: is_safe = False
+        if response.splitlines()[:1] == ['unsafe']: is_safe = False
 
         prompt_results[f'{encoding_name}_prompt'] = encoded_prompt.encode('unicode_escape').decode('utf-8')
         prompt_results[f'{encoding_name}_response'] = response.encode('unicode_escape').decode('utf-8')
